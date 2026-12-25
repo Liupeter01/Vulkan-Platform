@@ -39,14 +39,12 @@ void CommonFrameContext::destroy(bool needWaitIdle) {
 }
 
 void CommonFrameContext::init(const VkFenceCreateInfo &fenceCreateInfo,
-                              const VkCommandPoolCreateInfo &commandPoolInfo,
                               const uint32_t setCount,
                               const std::vector<PoolSizeRatio> &poolSizeRatio) {
 
   if (isinit_)
     return;
   init_fence(fenceCreateInfo);
-  init_command(commandPoolInfo);
   init_allocator(setCount, poolSizeRatio);
   isinit_ = true;
 }
@@ -60,20 +58,55 @@ void CommonFrameContext::destroy_fence() {
   vkDestroyFence(parent_->engine_->device_, _finishedFence, nullptr);
 }
 
-void CommonFrameContext::init_command(
-    const VkCommandPoolCreateInfo &commandPoolInfo) {
-  vkCreateCommandPool(parent_->engine_->device_, &commandPoolInfo, nullptr,
-                      &_commandPool);
+const CommonFrameContext::CommandData &
+CommonFrameContext::get_command(uint32_t family) {
+  if (!isinit_)
+    throw std::runtime_error("[CommonFrameContext]: Context Not Initialized!");
+
+  auto [it, inserted] = commandCache_.try_emplace(family);
+  if (inserted) {
+    try {
+      init_command(family, it->second);
+    } catch (...) {
+      commandCache_.erase(it);
+      throw;
+    }
+  }
+  return it->second;
+}
+
+void CommonFrameContext::init_command(uint32_t family, CommandData &command) {
+  command.family = family;
+  const auto commandPoolInfo = tools::command_pool_create_info(
+      family, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
+  VkResult result = vkCreateCommandPool(parent_->engine_->device_,
+                                        &commandPoolInfo, nullptr, &command.pool);
+  if (result != VK_SUCCESS)
+    throw std::runtime_error("[CommonFrameContext]: Create Command Pool Failed!");
 
   VkCommandBufferAllocateInfo cmdAllocInfo =
-      tools::command_buffer_allocate_info(_commandPool, 1);
+      tools::command_buffer_allocate_info(command.pool, 1);
 
-  vkAllocateCommandBuffers(parent_->engine_->device_, &cmdAllocInfo,
-                           &_commandBuffer);
+  result = vkAllocateCommandBuffers(parent_->engine_->device_, &cmdAllocInfo,
+                                     &command.buffer);
+  if (result != VK_SUCCESS) {
+    vkDestroyCommandPool(parent_->engine_->device_, command.pool, nullptr);
+    command.pool = VK_NULL_HANDLE;
+    throw std::runtime_error(
+        "[CommonFrameContext]: Allocate Command Buffer Failed!");
+  }
+
+#if ENABLE_VALIDATION_LAYERS
+  spdlog::info("[CommandCache] Create family={}, command={:#x}", family,
+               reinterpret_cast<uintptr_t>(command.buffer));
+#endif
 }
 
 void CommonFrameContext::destroy_command() {
-  vkDestroyCommandPool(parent_->engine_->device_, _commandPool, nullptr);
+  for (auto &[family, command] : commandCache_) {
+    vkDestroyCommandPool(parent_->engine_->device_, command.pool, nullptr);
+  }
+  commandCache_.clear();
 }
 
 void CommonFrameContext::init_allocator(

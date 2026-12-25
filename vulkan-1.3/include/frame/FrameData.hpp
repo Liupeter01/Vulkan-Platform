@@ -5,6 +5,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 
 namespace engine {
 
@@ -21,18 +22,21 @@ private:
 
 struct FrameData;
 struct CommonFrameContext {
+  struct CommandData {
+    uint32_t family{};
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer buffer = VK_NULL_HANDLE;
+  };
+
   CommonFrameContext(FrameData *eng);
   virtual ~CommonFrameContext();
 
   void init(const VkFenceCreateInfo &fenceCreateInfo,
-            const VkCommandPoolCreateInfo &commandPoolInfo,
             const uint32_t setCount,
             const std::vector<PoolSizeRatio> &poolSizeRatio);
   void destroy(bool needWaitIdle = true);
 
   VkFence _finishedFence;
-  VkCommandPool _commandPool;
-  VkCommandBuffer _commandBuffer;
   DescriptorPoolAllocator _frameDescriptor;
   DeletionQueue _deletionQueue;
 
@@ -44,9 +48,11 @@ struct CommonFrameContext {
 
   FrameData *parent_;
 
+  const CommandData &get_command(uint32_t family);
+
 protected:
   void init_fence(const VkFenceCreateInfo &fenceCreateInfo);
-  void init_command(const VkCommandPoolCreateInfo &commandPoolInfo);
+  void init_command(uint32_t family, CommandData &command);
   void init_allocator(const uint32_t setCount,
                       const std::vector<PoolSizeRatio> &poolSizeRatio);
   void destroy_fence();
@@ -54,6 +60,7 @@ protected:
   void destroy_allocator();
 
   bool isinit_ = false;
+  std::unordered_map<uint32_t, CommandData> commandCache_;
 };
 
 struct GraphicFrameContext : CommonFrameContext {
