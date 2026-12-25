@@ -31,8 +31,7 @@ struct CommonFrameContext {
   CommonFrameContext(FrameData *eng);
   virtual ~CommonFrameContext();
 
-  void init(const VkFenceCreateInfo &fenceCreateInfo,
-            const uint32_t setCount,
+  void init(const VkFenceCreateInfo &fenceCreateInfo, const uint32_t setCount,
             const std::vector<PoolSizeRatio> &poolSizeRatio);
   void destroy(bool needWaitIdle = true);
 

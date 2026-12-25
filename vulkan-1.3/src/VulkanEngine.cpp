@@ -410,47 +410,47 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
 
   vkEndCommandBuffer(cmd);
 
-  asyncSubmitter_[VK_QUEUE_TRANSFER_BIT]->commit(
-      [cmd, device = device_, cur_frame = &currentFrame, queue,
-       commandPoolFamily = command.family]() {
-        auto *currentFrameContext =
-            cur_frame->ctx[FrameData::ContextPass::TRANSFER].get();
+  asyncSubmitter_[VK_QUEUE_TRANSFER_BIT]->commit([cmd, device = device_,
+                                                  cur_frame = &currentFrame,
+                                                  queue,
+                                                  commandPoolFamily =
+                                                      command.family]() {
+    auto *currentFrameContext =
+        cur_frame->ctx[FrameData::ContextPass::TRANSFER].get();
 
-        VkCommandBufferSubmitInfo cmdinfo =
-            tools::command_buffer_submit_info(cmd);
+    VkCommandBufferSubmitInfo cmdinfo = tools::command_buffer_submit_info(cmd);
 
-        VkSemaphoreSubmitInfo transferWait = tools::semaphore_submit_info(
-            VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queue.family, cur_frame->transferWaitValue_);
+    VkSemaphoreSubmitInfo transferWait = tools::semaphore_submit_info(
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
+        queue.family, cur_frame->transferWaitValue_);
 
-        VkSemaphoreSubmitInfo transferSignal = tools::semaphore_submit_info(
-            VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queue.family, cur_frame->transferSignalValue_);
+    VkSemaphoreSubmitInfo transferSignal = tools::semaphore_submit_info(
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
+        queue.family, cur_frame->transferSignalValue_);
 
-        vkWaitForFences(device, 1, &currentFrameContext->_finishedFence, true,
-                        std::numeric_limits<uint64_t>::max());
-        vkResetFences(device, 1, &currentFrameContext->_finishedFence);
+    vkWaitForFences(device, 1, &currentFrameContext->_finishedFence, true,
+                    std::numeric_limits<uint64_t>::max());
+    vkResetFences(device, 1, &currentFrameContext->_finishedFence);
 
-        VkSubmitInfo2 info{};
-        info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-        info.waitSemaphoreInfoCount = 1;
-        info.pWaitSemaphoreInfos = &transferWait;
-        info.signalSemaphoreInfoCount = 1;
-        info.pSignalSemaphoreInfos = &transferSignal;
-        info.commandBufferInfoCount = 1;
-        info.pCommandBufferInfos = &cmdinfo;
+    VkSubmitInfo2 info{};
+    info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    info.waitSemaphoreInfoCount = 1;
+    info.pWaitSemaphoreInfos = &transferWait;
+    info.signalSemaphoreInfoCount = 1;
+    info.pSignalSemaphoreInfos = &transferSignal;
+    info.commandBufferInfoCount = 1;
+    info.pCommandBufferInfos = &cmdinfo;
 
-        if (cur_frame->transferSignalValue_ <= 9) {
-          spdlog::info(
-              "[QueueProbe] submit transfer: Pack.family={}, pool.family={}, "
-              "queue={:#x}, command={:#x}, signal={}",
-              queue.family, commandPoolFamily,
-              reinterpret_cast<uintptr_t>(queue.queue),
-              reinterpret_cast<uintptr_t>(cmd),
-              cur_frame->transferSignalValue_);
-        }
-        vkQueueSubmit2(queue.queue, 1, &info, currentFrameContext->_finishedFence);
-      });
+    if (cur_frame->transferSignalValue_ <= 9) {
+      spdlog::info(
+          "[QueueProbe] submit transfer: Pack.family={}, pool.family={}, "
+          "queue={:#x}, command={:#x}, signal={}",
+          queue.family, commandPoolFamily,
+          reinterpret_cast<uintptr_t>(queue.queue),
+          reinterpret_cast<uintptr_t>(cmd), cur_frame->transferSignalValue_);
+    }
+    vkQueueSubmit2(queue.queue, 1, &info, currentFrameContext->_finishedFence);
+  });
 }
 
 void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
@@ -481,48 +481,46 @@ void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
 
   vkEndCommandBuffer(cmd);
 
-  asyncSubmitter_[VK_QUEUE_COMPUTE_BIT]->commit(
-      [cmd, device = device_, cur_frame = &currentFrame, queue,
-       commandPoolFamily = command.family]() {
-        auto *currentFrameContext =
-            cur_frame->ctx[FrameData::ContextPass::COMPUTE].get();
-        VkCommandBufferSubmitInfo cmdinfo =
-            tools::command_buffer_submit_info(cmd);
+  asyncSubmitter_[VK_QUEUE_COMPUTE_BIT]->commit([cmd, device = device_,
+                                                 cur_frame = &currentFrame,
+                                                 queue,
+                                                 commandPoolFamily =
+                                                     command.family]() {
+    auto *currentFrameContext =
+        cur_frame->ctx[FrameData::ContextPass::COMPUTE].get();
+    VkCommandBufferSubmitInfo cmdinfo = tools::command_buffer_submit_info(cmd);
 
-        VkSemaphoreSubmitInfo computeWait = tools::semaphore_submit_info(
-            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queue.family,
-            cur_frame->computeWaitValue_);
+    VkSemaphoreSubmitInfo computeWait = tools::semaphore_submit_info(
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, cur_frame->timelineSemaphore_,
+        queue.family, cur_frame->computeWaitValue_);
 
-        VkSemaphoreSubmitInfo computeSignal = tools::semaphore_submit_info(
-            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queue.family,
-            cur_frame->computeSignalValue_);
+    VkSemaphoreSubmitInfo computeSignal = tools::semaphore_submit_info(
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, cur_frame->timelineSemaphore_,
+        queue.family, cur_frame->computeSignalValue_);
 
-        vkWaitForFences(device, 1, &currentFrameContext->_finishedFence, true,
-                        std::numeric_limits<uint64_t>::max());
-        vkResetFences(device, 1, &currentFrameContext->_finishedFence);
+    vkWaitForFences(device, 1, &currentFrameContext->_finishedFence, true,
+                    std::numeric_limits<uint64_t>::max());
+    vkResetFences(device, 1, &currentFrameContext->_finishedFence);
 
-        VkSubmitInfo2 info{};
-        info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-        info.waitSemaphoreInfoCount = 1;
-        info.pWaitSemaphoreInfos = &computeWait;
-        info.signalSemaphoreInfoCount = 1;
-        info.pSignalSemaphoreInfos = &computeSignal;
-        info.commandBufferInfoCount = 1;
-        info.pCommandBufferInfos = &cmdinfo;
+    VkSubmitInfo2 info{};
+    info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    info.waitSemaphoreInfoCount = 1;
+    info.pWaitSemaphoreInfos = &computeWait;
+    info.signalSemaphoreInfoCount = 1;
+    info.pSignalSemaphoreInfos = &computeSignal;
+    info.commandBufferInfoCount = 1;
+    info.pCommandBufferInfos = &cmdinfo;
 
-        if (cur_frame->computeSignalValue_ <= 9) {
-          spdlog::info(
-              "[QueueProbe] submit compute: Pack.family={}, pool.family={}, "
-              "queue={:#x}, command={:#x}, signal={}",
-              queue.family, commandPoolFamily,
-              reinterpret_cast<uintptr_t>(queue.queue),
-              reinterpret_cast<uintptr_t>(cmd),
-              cur_frame->computeSignalValue_);
-        }
-        vkQueueSubmit2(queue.queue, 1, &info, currentFrameContext->_finishedFence);
-      });
+    if (cur_frame->computeSignalValue_ <= 9) {
+      spdlog::info(
+          "[QueueProbe] submit compute: Pack.family={}, pool.family={}, "
+          "queue={:#x}, command={:#x}, signal={}",
+          queue.family, commandPoolFamily,
+          reinterpret_cast<uintptr_t>(queue.queue),
+          reinterpret_cast<uintptr_t>(cmd), cur_frame->computeSignalValue_);
+    }
+    vkQueueSubmit2(queue.queue, 1, &info, currentFrameContext->_finishedFence);
+  });
 }
 
 void post_compute(FrameData &currentFrame, uint32_t swapchainImageIndex) {}
@@ -686,10 +684,8 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
     spdlog::info(
         "[QueueProbe] submit graphics: Pack.family={}, pool.family={}, "
         "queue={:#x}, command={:#x}, signal={}",
-        queue.family, command.family,
-        reinterpret_cast<uintptr_t>(queue.queue),
-        reinterpret_cast<uintptr_t>(cmd),
-        currentFrame.graphicsSignalValue_);
+        queue.family, command.family, reinterpret_cast<uintptr_t>(queue.queue),
+        reinterpret_cast<uintptr_t>(cmd), currentFrame.graphicsSignalValue_);
   }
   vkQueueSubmit2(queue.queue, 1, &info, currentFrame.finalSyncFence_);
 }
@@ -1262,28 +1258,26 @@ void VulkanEngine::init_frames(
   assert(FRAMES_IN_FLIGHT != 0);
   frames_.resize(FRAMES_IN_FLIGHT);
 
-  std::generate(
-      frames_.begin(), frames_.end(),
-      [this, semaphoreCreateInfo,
-       timelineSemaphoreCreateInfo, fenceCreateInfo, setCount, poolSizeRatio,
-       extent]() {
-        auto ret = std::make_unique<FrameData>(this);
-        ret->init(extent, fenceCreateInfo, semaphoreCreateInfo,
-                  timelineSemaphoreCreateInfo);
-        ret->ctx[FrameData::ContextPass::COMPUTE] =
-            std::make_unique<ComputeFrameContext>(ret.get());
-        ret->ctx[FrameData::ContextPass::GRAPHIC] =
-            std::make_unique<GraphicFrameContext>(ret.get());
-        ret->ctx[FrameData::ContextPass::TRANSFER] =
-            std::make_unique<GraphicFrameContext>(ret.get());
-        ret->ctx[FrameData::ContextPass::COMPUTE]->init(
-            fenceCreateInfo, setCount, poolSizeRatio);
-        ret->ctx[FrameData::ContextPass::GRAPHIC]->init(
-            fenceCreateInfo, setCount, poolSizeRatio);
-        ret->ctx[FrameData::ContextPass::TRANSFER]->init(
-            fenceCreateInfo, setCount, poolSizeRatio);
-        return ret;
-      });
+  std::generate(frames_.begin(), frames_.end(),
+                [this, semaphoreCreateInfo, timelineSemaphoreCreateInfo,
+                 fenceCreateInfo, setCount, poolSizeRatio, extent]() {
+                  auto ret = std::make_unique<FrameData>(this);
+                  ret->init(extent, fenceCreateInfo, semaphoreCreateInfo,
+                            timelineSemaphoreCreateInfo);
+                  ret->ctx[FrameData::ContextPass::COMPUTE] =
+                      std::make_unique<ComputeFrameContext>(ret.get());
+                  ret->ctx[FrameData::ContextPass::GRAPHIC] =
+                      std::make_unique<GraphicFrameContext>(ret.get());
+                  ret->ctx[FrameData::ContextPass::TRANSFER] =
+                      std::make_unique<GraphicFrameContext>(ret.get());
+                  ret->ctx[FrameData::ContextPass::COMPUTE]->init(
+                      fenceCreateInfo, setCount, poolSizeRatio);
+                  ret->ctx[FrameData::ContextPass::GRAPHIC]->init(
+                      fenceCreateInfo, setCount, poolSizeRatio);
+                  ret->ctx[FrameData::ContextPass::TRANSFER]->init(
+                      fenceCreateInfo, setCount, poolSizeRatio);
+                  return ret;
+                });
 }
 
 void VulkanEngine::destroy_frames() {
