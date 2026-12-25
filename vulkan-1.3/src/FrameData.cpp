@@ -79,16 +79,17 @@ void CommonFrameContext::init_command(uint32_t family, CommandData &command) {
   command.family = family;
   const auto commandPoolInfo = tools::command_pool_create_info(
       family, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
-  VkResult result = vkCreateCommandPool(parent_->engine_->device_,
-                                        &commandPoolInfo, nullptr, &command.pool);
+  VkResult result = vkCreateCommandPool(
+      parent_->engine_->device_, &commandPoolInfo, nullptr, &command.pool);
   if (result != VK_SUCCESS)
-    throw std::runtime_error("[CommonFrameContext]: Create Command Pool Failed!");
+    throw std::runtime_error(
+        "[CommonFrameContext]: Create Command Pool Failed!");
 
   VkCommandBufferAllocateInfo cmdAllocInfo =
       tools::command_buffer_allocate_info(command.pool, 1);
 
   result = vkAllocateCommandBuffers(parent_->engine_->device_, &cmdAllocInfo,
-                                     &command.buffer);
+                                    &command.buffer);
   if (result != VK_SUCCESS) {
     vkDestroyCommandPool(parent_->engine_->device_, command.pool, nullptr);
     command.pool = VK_NULL_HANDLE;
