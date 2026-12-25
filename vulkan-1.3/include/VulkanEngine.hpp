@@ -191,21 +191,6 @@ private:
       {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4},
   };
 
-  bool isComputeQueueSupported = false;
-  bool isTransferQueueSupported = false;
-
-  VkQueue graphicsQueue_{};
-  uint32_t graphicsQueueFamily_{};
-
-  // VkQueue presentQueue_{};
-  // uint32_t presentQueueFamily_{};
-
-  VkQueue transferQueue_{};
-  uint32_t transferQueueFamily_{};
-
-  VkQueue computeQueue_{};
-  uint32_t computeQueueFamily_{};
-
   std::unique_ptr<QueueScheduler> queueScheduler_{};
 
   VkExtent2D drawExtent_;
@@ -214,6 +199,7 @@ private:
   VmaAllocator allocator_;
 
   // immediate submit structures
+  Pack immQueue_{};
   VkFence immFence_;
   VkCommandBuffer immCommandBuffer_;
   VkCommandPool immCommandPool_;

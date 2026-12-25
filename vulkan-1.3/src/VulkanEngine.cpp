@@ -100,7 +100,7 @@ void VulkanEngine::imm_command_submit(
 
   // submit command buffer to the queue and execute it.
   //  _renderFence will now block until the graphic commands finish execution
-  vkQueueSubmit2(graphicsQueue_, 1, &submit, immFence_);
+  vkQueueSubmit2(immQueue_.queue, 1, &submit, immFence_);
 
   vkWaitForFences(device_, 1, &immFence_, true,
                   std::numeric_limits<uint64_t>::max());
@@ -384,7 +384,7 @@ void VulkanEngine::draw() {
 
 void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
 
-  auto *context = frame_cache->get_context(FrameData::ContextPass::TRANSFER);
+  auto *context = currentFrame.get_context(FrameData::ContextPass::TRANSFER);
   if (!context) {
     spdlog::error("[VulkanEngine Error]: Invalid Transfer Pass!");
     return;
@@ -394,7 +394,8 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
   context->reset_allocator_pools();
 
   // now that we are sure that the commands finished executing, we can safely
-  VkCommandBuffer cmd = context->_commandBuffer;
+  const auto &command = context->get_command(queue.family);
+  VkCommandBuffer cmd = command.buffer;
 
   // reset the command buffer to begin recording again.
   vkResetCommandBuffer(cmd, 0);
@@ -410,9 +411,8 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
   vkEndCommandBuffer(cmd);
 
   asyncSubmitter_[VK_QUEUE_TRANSFER_BIT]->commit(
-      [cmd, device = device_, queuePointer = queueScheduler_.get(),
-       cur_frame = &get_current_frame(), queue = queue.queue,
-       queueFamily = queue.family]() {
+      [cmd, device = device_, cur_frame = &currentFrame, queue,
+       commandPoolFamily = command.family]() {
         auto *currentFrameContext =
             cur_frame->ctx[FrameData::ContextPass::TRANSFER].get();
 
@@ -421,11 +421,11 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
 
         VkSemaphoreSubmitInfo transferWait = tools::semaphore_submit_info(
             VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queueFamily, cur_frame->transferWaitValue_);
+            queue.family, cur_frame->transferWaitValue_);
 
         VkSemaphoreSubmitInfo transferSignal = tools::semaphore_submit_info(
             VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queueFamily, cur_frame->transferSignalValue_);
+            queue.family, cur_frame->transferSignalValue_);
 
         vkWaitForFences(device, 1, &currentFrameContext->_finishedFence, true,
                         std::numeric_limits<uint64_t>::max());
@@ -440,13 +440,22 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
         info.commandBufferInfoCount = 1;
         info.pCommandBufferInfos = &cmdinfo;
 
-        vkQueueSubmit2(queue, 1, &info, currentFrameContext->_finishedFence);
+        if (cur_frame->transferSignalValue_ <= 9) {
+          spdlog::info(
+              "[QueueProbe] submit transfer: Pack.family={}, pool.family={}, "
+              "queue={:#x}, command={:#x}, signal={}",
+              queue.family, commandPoolFamily,
+              reinterpret_cast<uintptr_t>(queue.queue),
+              reinterpret_cast<uintptr_t>(cmd),
+              cur_frame->transferSignalValue_);
+        }
+        vkQueueSubmit2(queue.queue, 1, &info, currentFrameContext->_finishedFence);
       });
 }
 
 void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
 
-  auto *context = frame_cache->get_context(FrameData::ContextPass::COMPUTE);
+  auto *context = currentFrame.get_context(FrameData::ContextPass::COMPUTE);
   if (!context) {
     spdlog::error("[VulkanEngine Error]: Invalid Compute Pass!");
     return;
@@ -456,7 +465,8 @@ void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
   context->reset_allocator_pools();
 
   // now that we are sure that the commands finished executing, we can safely
-  VkCommandBuffer cmd = context->_commandBuffer;
+  const auto &command = context->get_command(queue.family);
+  VkCommandBuffer cmd = command.buffer;
 
   // reset the command buffer to begin recording again.
   vkResetCommandBuffer(cmd, 0);
@@ -472,24 +482,21 @@ void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
   vkEndCommandBuffer(cmd);
 
   asyncSubmitter_[VK_QUEUE_COMPUTE_BIT]->commit(
-      [cmd, device = device_, queuePointer = queueScheduler_.get(),
-       cur_frame = &get_current_frame(), queue = queue.queue,
-       queueFamily = queue.family]() {
+      [cmd, device = device_, cur_frame = &currentFrame, queue,
+       commandPoolFamily = command.family]() {
         auto *currentFrameContext =
             cur_frame->ctx[FrameData::ContextPass::COMPUTE].get();
-        auto computeQueueInfo = queuePointer->get_queue(VK_QUEUE_COMPUTE_BIT);
-
         VkCommandBufferSubmitInfo cmdinfo =
             tools::command_buffer_submit_info(cmd);
 
         VkSemaphoreSubmitInfo computeWait = tools::semaphore_submit_info(
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queueFamily,
+            cur_frame->timelineSemaphore_, queue.family,
             cur_frame->computeWaitValue_);
 
         VkSemaphoreSubmitInfo computeSignal = tools::semaphore_submit_info(
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queueFamily,
+            cur_frame->timelineSemaphore_, queue.family,
             cur_frame->computeSignalValue_);
 
         vkWaitForFences(device, 1, &currentFrameContext->_finishedFence, true,
@@ -505,7 +512,16 @@ void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
         info.commandBufferInfoCount = 1;
         info.pCommandBufferInfos = &cmdinfo;
 
-        vkQueueSubmit2(queue, 1, &info, currentFrameContext->_finishedFence);
+        if (cur_frame->computeSignalValue_ <= 9) {
+          spdlog::info(
+              "[QueueProbe] submit compute: Pack.family={}, pool.family={}, "
+              "queue={:#x}, command={:#x}, signal={}",
+              queue.family, commandPoolFamily,
+              reinterpret_cast<uintptr_t>(queue.queue),
+              reinterpret_cast<uintptr_t>(cmd),
+              cur_frame->computeSignalValue_);
+        }
+        vkQueueSubmit2(queue.queue, 1, &info, currentFrameContext->_finishedFence);
       });
 }
 
@@ -524,7 +540,8 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
   context->reset_allocator_pools();
 
   // now that we are sure that the commands finished executing, we can safely
-  VkCommandBuffer cmd = context->_commandBuffer;
+  const auto &command = context->get_command(queue.family);
+  VkCommandBuffer cmd = command.buffer;
 
   VkImage &draw_image = frame_cache->drawImage_->image;   // Draw Image
   VkImage &depth_image = frame_cache->depthImage_->image; // Depth Image
@@ -665,6 +682,15 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
   info.pSignalSemaphoreInfos = signals.data();
   info.commandBufferInfoCount = 1;
   info.pCommandBufferInfos = &cmdinfo;
+  if (currentFrame.graphicsSignalValue_ <= 9) {
+    spdlog::info(
+        "[QueueProbe] submit graphics: Pack.family={}, pool.family={}, "
+        "queue={:#x}, command={:#x}, signal={}",
+        queue.family, command.family,
+        reinterpret_cast<uintptr_t>(queue.queue),
+        reinterpret_cast<uintptr_t>(cmd),
+        currentFrame.graphicsSignalValue_);
+  }
   vkQueueSubmit2(queue.queue, 1, &info, currentFrame.finalSyncFence_);
 }
 
@@ -880,54 +906,6 @@ void VulkanEngine::init_vulkan() {
   queueScheduler_ = QueueSchedulerBuilder{multipleQueueBuilder}.build();
 
   registerSubmitter();
-
-  graphicsQueue_ = vkbDevice.get_queue(vkb::QueueType::graphics).value();
-  graphicsQueueFamily_ =
-      vkbDevice.get_queue_index(vkb::QueueType::graphics).value();
-
-  spdlog::info(
-      "[VulkanEngine Info]: Creating graphic queue with queueFamilyIndex = {}",
-      graphicsQueueFamily_);
-
-  if (!vkb_physicalDevice_.has_separate_transfer_queue()) {
-    isTransferQueueSupported = false;
-    transferQueue_ = graphicsQueue_;
-    transferQueueFamily_ = graphicsQueueFamily_;
-    spdlog::warn("[VulkanEngine Warn]: Device has no dedicated transfer queue, "
-                 "using graphics queue instead ");
-    spdlog::warn("[VulkanEngine Warn]: Override transfer queue with "
-                 "queueFamilyIndex = {}",
-                 transferQueueFamily_);
-  } else {
-    isTransferQueueSupported = true;
-    transferQueue_ = vkbDevice.get_queue(vkb::QueueType::transfer).value();
-    transferQueueFamily_ =
-        vkbDevice.get_queue_index(vkb::QueueType::transfer).value();
-    spdlog::info("[VulkanEngine Info]: Creating transfe queue with "
-                 "queueFamilyIndex = {}",
-                 transferQueueFamily_);
-  }
-
-  if (!vkb_physicalDevice_.has_separate_compute_queue()) {
-    isComputeQueueSupported = false;
-    computeQueue_ = graphicsQueue_;
-    computeQueueFamily_ = graphicsQueueFamily_;
-    spdlog::warn("[VulkanEngine Warn]:Device has no dedicated compute queue, "
-                 "using graphics queue instead ");
-    spdlog::warn("[VulkanEngine Warn]: Override compute queue with "
-                 "queueFamilyIndex = {}",
-                 computeQueueFamily_);
-    return;
-  }
-
-  isComputeQueueSupported = true;
-  computeQueue_ = vkbDevice.get_queue(vkb::QueueType::compute).value();
-  computeQueueFamily_ =
-      vkbDevice.get_queue_index(vkb::QueueType::compute).value();
-
-  spdlog::info(
-      "[VulkanEngine Info]: Creating compute queue with queueFamilyIndex = {}",
-      computeQueueFamily_);
   isInit = true;
 }
 
@@ -988,8 +966,9 @@ void VulkanEngine::init_swapchain() {
 }
 
 void VulkanEngine::init_immediate_commands() {
+  immQueue_ = queueScheduler_->get_queue(VK_QUEUE_GRAPHICS_BIT);
   VkCommandPoolCreateInfo commandPoolInfo = tools::command_pool_create_info(
-      graphicsQueueFamily_, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
+      immQueue_.family, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
 
   vkCreateCommandPool(device_, &commandPoolInfo, nullptr, &immCommandPool_);
 
@@ -1277,20 +1256,6 @@ void VulkanEngine::init_frames(
   timelineSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
   timelineSemaphoreCreateInfo.pNext = reinterpret_cast<void *>(&type);
 
-  VkCommandPoolCreateInfo graphicCommandPoolInfo =
-      tools::command_pool_create_info(
-          graphicsQueueFamily_,
-          VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
-
-  VkCommandPoolCreateInfo computeCommandPoolInfo =
-      tools::command_pool_create_info(
-          computeQueueFamily_, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
-
-  VkCommandPoolCreateInfo transferCommandPoolInfo =
-      tools::command_pool_create_info(
-          transferQueueFamily_,
-          VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
-
   VkExtent3D extent = {window_.getExtent().width, window_.getExtent().height,
                        1};
 
@@ -1299,8 +1264,7 @@ void VulkanEngine::init_frames(
 
   std::generate(
       frames_.begin(), frames_.end(),
-      [this, graphicCommandPoolInfo, computeCommandPoolInfo,
-       transferCommandPoolInfo, semaphoreCreateInfo,
+      [this, semaphoreCreateInfo,
        timelineSemaphoreCreateInfo, fenceCreateInfo, setCount, poolSizeRatio,
        extent]() {
         auto ret = std::make_unique<FrameData>(this);
@@ -1313,11 +1277,11 @@ void VulkanEngine::init_frames(
         ret->ctx[FrameData::ContextPass::TRANSFER] =
             std::make_unique<GraphicFrameContext>(ret.get());
         ret->ctx[FrameData::ContextPass::COMPUTE]->init(
-            fenceCreateInfo, computeCommandPoolInfo, setCount, poolSizeRatio);
+            fenceCreateInfo, setCount, poolSizeRatio);
         ret->ctx[FrameData::ContextPass::GRAPHIC]->init(
-            fenceCreateInfo, graphicCommandPoolInfo, setCount, poolSizeRatio);
+            fenceCreateInfo, setCount, poolSizeRatio);
         ret->ctx[FrameData::ContextPass::TRANSFER]->init(
-            fenceCreateInfo, transferCommandPoolInfo, setCount, poolSizeRatio);
+            fenceCreateInfo, setCount, poolSizeRatio);
         return ret;
       });
 }
