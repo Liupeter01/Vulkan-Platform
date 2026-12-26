@@ -86,8 +86,9 @@ void AllocatedTexture::flushUpload(VkFence fence) {
   if (!pendingUpload_)
     return;
 
-  vkWaitForFences(device_, 1, &fence, true,
-                  std::numeric_limits<uint64_t>::max());
+  tools::check_result(vkWaitForFences(device_, 1, &fence, VK_TRUE,
+                                      std::numeric_limits<uint64_t>::max()),
+                      "AllocatedTexture::flushUpload::vkWaitForFences");
 
   // srcBuffer_.destroy();
   pendingUpload_ = false;

@@ -220,9 +220,11 @@ void FrameData::clean_last_frame(ContextPass pass) {
 }
 
 bool FrameData::fence_ready() const {
-  return vkGetFenceStatus(engine_->device_, finalSyncFence_) == VK_SUCCESS
-             ? true
-             : false;
+  const VkResult result = vkGetFenceStatus(engine_->device_, finalSyncFence_);
+  if (result == VK_NOT_READY)
+    return false;
+  tools::check_result(result, "FrameData::fence_ready::vkGetFenceStatus");
+  return true;
 }
 
 void FrameData::destroy_timeline() {
