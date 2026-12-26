@@ -2,6 +2,8 @@
 #ifndef _TOOLS_HPP_
 #define _TOOLS_HPP_
 #include <Util.hpp>
+#include <cstdio>
+#include <exception>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -26,6 +28,18 @@ inline static void check_result(VkResult result, const char *operation) {
   throw std::runtime_error(std::string(operation) + ": " + reason +
                            " (VkResult = " +
                            std::to_string(static_cast<int>(result)) + ")");
+}
+
+// A discarded packaged_task future would hide submission errors.
+inline static void check_async_result(VkResult result,
+                                      const char *operation) noexcept {
+  try {
+    check_result(result, operation);
+  } catch (const std::exception &error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    std::fflush(stderr);
+    std::terminate();
+  }
 }
 
 template <typename SizeT>
