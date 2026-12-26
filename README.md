@@ -125,16 +125,25 @@ git submodule update --init --recursive
 #### On Linux / macOS (Makefiles / Ninja)
 
 ```
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release
+
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug
 ```
 
 #### On Windows (Visual Studio / MSVC)
 
 ```
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_CONFIGURATION_TYPES=Release
+cmake --build build-release --config Release
+
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CONFIGURATION_TYPES=Debug
+cmake --build build-debug --config Debug
 ```
+
+Debug enables Vulkan validation layers; Release disables them. Each build
+generates its own `vulkan-1.3/generated/config.h` inside its build directory.
 
 
 
