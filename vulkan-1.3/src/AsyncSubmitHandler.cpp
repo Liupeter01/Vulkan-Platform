@@ -6,19 +6,13 @@ namespace engine {
 
 AsyncSubmitHandler::AsyncSubmitHandler(VkQueueFlagBits type,
                                        std::size_t queueCount)
-    : currentIndex{0}
-       , queueCounter_(0)
-      , type_(type) 
-{
-          unsigned int hw = std::thread::hardware_concurrency();
-          if (hw == 0) {
-                    hw = 1;
-          }
-          unsigned int maxWorkers = std::max(1u, hw);
-          queueCounter_ = std::min(
-                    static_cast<unsigned int>(queueCount),
-                    maxWorkers
-          );
+    : currentIndex{0}, queueCounter_(0), type_(type) {
+  unsigned int hw = std::thread::hardware_concurrency();
+  if (hw == 0) {
+    hw = 1;
+  }
+  unsigned int maxWorkers = std::max(1u, hw);
+  queueCounter_ = std::min(static_cast<unsigned int>(queueCount), maxWorkers);
 }
 
 AsyncSubmitHandler::AsyncSubmitHandler(VkQueueFlagBits whichTypeIWant,
@@ -62,6 +56,19 @@ void AsyncSubmitHandler::terminate() {
     }
     isinit_ = false;
   }
+}
+
+void AsyncSubmitHandler::wait_idle() {
+  if (!isinit_)
+    return;
+
+  std::vector<std::future<void>> pending;
+  pending.reserve(workers_.size());
+  for (auto &worker : workers_)
+    pending.push_back(worker->commit([] {}));
+
+  for (auto &task : pending)
+    task.get();
 }
 
 std::size_t AsyncSubmitHandler::dispatch() {
