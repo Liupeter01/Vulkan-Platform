@@ -3,6 +3,8 @@
 #define _TOOLS_HPP_
 #include <Util.hpp>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #define GLM_FORCE_RADIANS // no degresss
@@ -11,6 +13,21 @@
 
 namespace engine {
 namespace tools {
+inline static void check_result(VkResult result, const char *operation) {
+  if (result == VK_SUCCESS)
+    return;
+
+  const char *reason = "Vulkan Error";
+  if (result == VK_TIMEOUT)
+    reason = "VK_TIMEOUT";
+  else if (result == VK_ERROR_DEVICE_LOST)
+    reason = "VK_ERROR_DEVICE_LOST";
+
+  throw std::runtime_error(std::string(operation) + ": " + reason +
+                           " (VkResult = " +
+                           std::to_string(static_cast<int>(result)) + ")");
+}
+
 template <typename SizeT>
 inline void hash_combine_impl(SizeT &seed, SizeT value) {
   seed ^= value + 0x9e3779b9 + (seed << 6) + (seed >> 2);
