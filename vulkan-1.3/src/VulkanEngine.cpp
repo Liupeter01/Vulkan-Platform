@@ -436,13 +436,13 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
         VkCommandBufferSubmitInfo cmdinfo =
             tools::command_buffer_submit_info(cmd);
 
-        VkSemaphoreSubmitInfo transferWait = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo transferWait = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queue.family, waitValue);
+            waitValue);
 
-        VkSemaphoreSubmitInfo transferSignal = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo transferSignal = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queue.family, signalValue);
+            signalValue);
 
         tools::check_async_result(
             vkWaitForFences(device, 1, &currentFrameContext->_finishedFence,
@@ -514,13 +514,13 @@ void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
         VkCommandBufferSubmitInfo cmdinfo =
             tools::command_buffer_submit_info(cmd);
 
-        VkSemaphoreSubmitInfo computeWait = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo computeWait = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queue.family, waitValue);
+            cur_frame->timelineSemaphore_, waitValue);
 
-        VkSemaphoreSubmitInfo computeSignal = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo computeSignal = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queue.family, signalValue);
+            cur_frame->timelineSemaphore_, signalValue);
 
         tools::check_async_result(
             vkWaitForFences(device, 1, &currentFrameContext->_finishedFence,
@@ -683,19 +683,19 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
 
   VkSemaphoreSubmitInfo swapChainImageWait = tools::semaphore_submit_info(
       VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR,
-      currentFrame.swapChainWait_, queue.family);
+      currentFrame.swapChainWait_);
 
-  VkSemaphoreSubmitInfo graphicWait = tools::semaphore_submit_info(
+  VkSemaphoreSubmitInfo graphicWait = tools::timeline_submit_info(
       VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, currentFrame.timelineSemaphore_,
-      queue.family, currentFrame.graphicsWaitValue_);
+      currentFrame.graphicsWaitValue_);
 
   VkSemaphoreSubmitInfo graphic2Present = tools::semaphore_submit_info(
       VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
-      get_image_by_index(swapchainImageIndex).present, queue.family);
+      get_image_by_index(swapchainImageIndex).present);
 
-  VkSemaphoreSubmitInfo graphicSignal = tools::semaphore_submit_info(
+  VkSemaphoreSubmitInfo graphicSignal = tools::timeline_submit_info(
       VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, currentFrame.timelineSemaphore_,
-      queue.family, currentFrame.graphicsSignalValue_);
+      currentFrame.graphicsSignalValue_);
 
   std::array<VkSemaphoreSubmitInfo, 2> waits = {swapChainImageWait,
                                                 graphicWait};
