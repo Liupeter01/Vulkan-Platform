@@ -1,4 +1,5 @@
 #include <AllocatedBuffer.hpp>
+#include <Tools.hpp>
 #include <config.h>
 #include <spdlog/spdlog.h>
 
@@ -26,8 +27,9 @@ void AllocatedBuffer::create(size_t allocSize, VkBufferUsageFlags usage,
   vmaallocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
   // allocate the buffer
-  vmaCreateBuffer(allocator_, &bufferInfo, &vmaallocInfo, &buffer, &allocation,
-                  &info);
+  tools::check_result(vmaCreateBuffer(allocator_, &bufferInfo, &vmaallocInfo,
+                                      &buffer, &allocation, &info),
+                      "AllocatedBuffer::create::vmaCreateBuffer");
 
 #if ENABLE_VALIDATION_LAYERS
   vmaSetAllocationName(allocator_, allocation, name.c_str());
