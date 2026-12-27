@@ -41,7 +41,8 @@ public:
       DescriptorPoolAllocator &globalDescriptorAllocator) = 0;
 
   virtual bool has_graphic() const = 0;
-  virtual void render(VkCommandBuffer cmd, const MaterialInstance &ins) = 0;
+  virtual void render(VkCommandBuffer cmd, const MaterialInstance &ins,
+                      VkDescriptorSet sceneSet) = 0;
 
   void ensure_graphic_initialized() {
     if (isGraphicInit_)
