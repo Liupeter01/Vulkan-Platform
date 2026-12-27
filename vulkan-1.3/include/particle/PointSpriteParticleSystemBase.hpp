@@ -92,9 +92,7 @@ public:
     this->isInit_ = true;
   }
 
-  void setGlobalLayout(VkDescriptorSetLayout globalSceneLayout,
-                       VkDescriptorSet globalSceneSet) {
-    globalSceneSet_ = globalSceneSet;
+  void setGlobalLayout(VkDescriptorSetLayout globalSceneLayout) {
     globalSceneLayout_ = globalSceneLayout;
   }
 
@@ -130,7 +128,8 @@ public:
   bool has_graphic() const override { return true; }
   bool has_compute() const override { return true; }
 
-  void render(VkCommandBuffer cmd, const MaterialInstance &ins) override {
+  void render(VkCommandBuffer cmd, const MaterialInstance &ins,
+              VkDescriptorSet sceneSet) override {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       ins.pipeline->getPipeline());
 
@@ -140,7 +139,7 @@ public:
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             ins.pipeline->getPipelineLayout(), 0, 1,
-                            &globalSceneSet_, 0, nullptr);
+                            &sceneSet, 0, nullptr);
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             ins.pipeline->getPipelineLayout(), 1, 1,
@@ -174,7 +173,6 @@ public:
 protected:
   bool isInit_ = false;
   VkDevice device_;
-  VkDescriptorSet globalSceneSet_{};
   VkDescriptorSetLayout globalSceneLayout_{};
 
   std::vector<GraphicPipelineBuilder::ShaderStageDesc> stages{
@@ -273,7 +271,7 @@ protected:
 
   void init_graphic() override {
 
-    if (!this->globalSceneLayout_ || !this->globalSceneSet_) {
+    if (!this->globalSceneLayout_) {
       throw std::runtime_error(
           "Invalid Global Scene Layout! You must setGlobalLayout At First");
     }
@@ -423,7 +421,7 @@ protected:
 
   void init_graphic() override {
 
-    if (!this->globalSceneLayout_ || !this->globalSceneSet_) {
+    if (!this->globalSceneLayout_) {
       throw std::runtime_error(
           "Invalid Global Scene Layout! You must setGlobalLayout At First");
     }
