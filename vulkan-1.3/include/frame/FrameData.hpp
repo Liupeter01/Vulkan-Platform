@@ -11,6 +11,9 @@ namespace engine {
 
 class VulkanEngine;
 struct AllocatedImage;
+namespace v1 {
+struct AllocatedBuffer;
+}
 
 struct DeletionQueue {
   void push_function(std::function<void()> &&function);
@@ -125,6 +128,10 @@ struct FrameData {
                      std::unique_ptr<CommonFrameContext> // MUST NOT BE shared!
                      >
       ctx;
+
+  // ======== Scene (set = 0, binding = 0) ========
+  std::unique_ptr<v1::AllocatedBuffer> sceneDataBuffer_ = nullptr;
+  VkDescriptorSet sceneDescriptorSet_ = VK_NULL_HANDLE;
 
   // ======== Frame Images ========
   std::unique_ptr<AllocatedImage> drawImage_ = nullptr;
