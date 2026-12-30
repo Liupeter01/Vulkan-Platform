@@ -2,6 +2,7 @@
 #include <Descriptors.hpp>
 #include <Tools.hpp>
 #include <VulkanEngine.hpp>
+#include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <scene/ScenesManager.hpp>
 #include <spdlog/spdlog.h>
@@ -290,8 +291,12 @@ void ScenesManager::render(VkCommandBuffer cmd,
 
   auto drawExtent = frame->parent_->getExtent2D();
 
-  auto colorAttachmentInfo =
-      tools::color_attachment_info(frame->parent_->drawImage_->imageView);
+  const float flash = std::abs(std::sin(engine_->frameNumber_ / 120.f));
+  VkClearValue clearValue{};
+  clearValue.color = {{0.f, 0.f, flash, 1.f}};
+
+  auto colorAttachmentInfo = tools::color_attachment_info(
+      frame->parent_->drawImage_->imageView, clearValue);
   auto depthAttachmentInfo =
       tools::depth_attachment_info(frame->parent_->depthImage_->imageView);
   auto renderInfo = tools::rendering_info(drawExtent, &colorAttachmentInfo,
