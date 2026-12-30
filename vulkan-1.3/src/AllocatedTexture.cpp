@@ -46,8 +46,8 @@ VkImageView &AllocatedTexture::getImageView() const {
 
 void AllocatedTexture::uploadBufferToImage(VkCommandBuffer cmd) {
 
-  util::transition_image(cmd, dstImage_.image, VK_IMAGE_LAYOUT_UNDEFINED,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  util::transition_image(cmd, dstImage_.image, image_usage::undefined,
+                         image_usage::transferDst);
 
   VkBufferImageCopy copyRegion{};
   copyRegion.bufferOffset = 0;
@@ -67,9 +67,8 @@ void AllocatedTexture::uploadBufferToImage(VkCommandBuffer cmd) {
         cmd, dstImage_.image,
         {dstImage_.imageExtent.width, dstImage_.imageExtent.height});
   } else {
-    util::transition_image(cmd, dstImage_.image,
-                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    util::transition_image(cmd, dstImage_.image, image_usage::transferDst,
+                           image_usage::shaderReadOnly);
   }
 
   pendingUpload_ = true;
@@ -256,8 +255,8 @@ void AllocatedTexture2::recordUpload(VkCommandBuffer cmd) {
   else if (st == ResourceState::UnInstalled)
     Uninstall2UploadSched();
 
-  util::transition_image(cmd, image(), VK_IMAGE_LAYOUT_UNDEFINED,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  util::transition_image(cmd, image(), image_usage::undefined,
+                         image_usage::transferDst, aspectFlag_);
 
   VkBufferImageCopy copyRegion{};
   copyRegion.bufferOffset = 0;
@@ -278,8 +277,8 @@ void AllocatedTexture2::recordUpload(VkCommandBuffer cmd) {
     util::generate_mipmaps(cmd, image(),
                            {imageExtent_.width, imageExtent_.height});
   } else {
-    util::transition_image(cmd, image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    util::transition_image(cmd, image(), image_usage::transferDst,
+                           image_usage::shaderReadOnly, aspectFlag_);
   }
 
   pendingUpload_ = true;
