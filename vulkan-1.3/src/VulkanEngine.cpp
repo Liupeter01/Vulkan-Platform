@@ -118,6 +118,15 @@ void VulkanEngine::imm_command_submit(
 
 void VulkanEngine::run() {
 
+  auto drain_and_wait_idle = [this]() {
+    // Device idle does not include work still waiting in the CPU task queues.
+    for (auto &[type, submitter] : asyncSubmitter_)
+      submitter->wait_idle();
+
+    tools::check_result(vkDeviceWaitIdle(device_),
+                        "VulkanEngine::run::vkDeviceWaitIdle");
+  };
+
   KeyBoardController keyboard_controller;
   auto frameTimeStart = std::chrono::high_resolution_clock::now();
   auto frameTimeDuration =
@@ -179,11 +188,7 @@ void VulkanEngine::run() {
 
     if (resize_requested) {
 
-      // Device idle does not include work still waiting in the CPU task queues.
-      for (auto &[type, submitter] : asyncSubmitter_)
-        submitter->wait_idle();
-
-      vkDeviceWaitIdle(device_);
+      drain_and_wait_idle();
 
       int width, height;
       glfwGetFramebufferSize(window_.getGLFWWindow(), &width, &height);
@@ -199,7 +204,7 @@ void VulkanEngine::run() {
     switch_to_next_frame();
   }
 
-  vkDeviceWaitIdle(device_);
+  drain_and_wait_idle();
 }
 
 VkDescriptorSetLayout VulkanEngine::create_ubo_layout() {
