@@ -45,7 +45,8 @@ add_dependencies(${PROJECT_NAME} GLSL_Compile_Shader)
 add_dependencies(${PROJECT_NAME} SLANG_Compile_Shader)
 
 target_include_directories(${PROJECT_NAME}
-                           PUBLIC include ${fastgltf_SOURCE_DIR}/include)
+                           PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/generated
+                                  include ${fastgltf_SOURCE_DIR}/include)
 target_link_libraries(
   ${PROJECT_NAME}
   PUBLIC glm
@@ -57,4 +58,4 @@ target_link_libraries(
          spdlog::spdlog)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/config.h.in
-               ${CMAKE_CURRENT_SOURCE_DIR}/include/config.h)
+               ${CMAKE_CURRENT_BINARY_DIR}/generated/config.h)

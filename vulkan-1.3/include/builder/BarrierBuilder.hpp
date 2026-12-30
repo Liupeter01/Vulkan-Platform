@@ -1,8 +1,8 @@
 ﻿#pragma once
 #ifndef _BARRIER_BUILDER_HPP_
 #define _BARRIER_BUILDER_HPP_
-#include <array>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -20,21 +20,76 @@ template <> struct is_barrier2<VkMemoryBarrier2> : std::true_type {};
 template <typename T> constexpr bool is_barrier2_v = is_barrier2<T>::value;
 } // namespace details
 
+struct ImageUsageState {
+  VkImageLayout layout;
+  VkPipelineStageFlags2 stage;
+  VkAccessFlags2 access;
+};
+
+namespace image_usage {
+inline constexpr ImageUsageState undefined{
+    VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE};
+
+inline constexpr ImageUsageState clear{VK_IMAGE_LAYOUT_GENERAL,
+                                       VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                                       VK_ACCESS_2_TRANSFER_WRITE_BIT};
+
+inline constexpr ImageUsageState computeWrite{
+    VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+
+inline constexpr ImageUsageState colorAttachment{
+    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+
+inline constexpr ImageUsageState depthAttachment{
+    VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+
+inline constexpr ImageUsageState transferDst{
+    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+    VK_ACCESS_2_TRANSFER_WRITE_BIT};
+
+inline constexpr ImageUsageState blitSrc{VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                         VK_PIPELINE_STAGE_2_BLIT_BIT,
+                                         VK_ACCESS_2_TRANSFER_READ_BIT};
+
+inline constexpr ImageUsageState blitDst{VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                         VK_PIPELINE_STAGE_2_BLIT_BIT,
+                                         VK_ACCESS_2_TRANSFER_WRITE_BIT};
+
+// Upload commands may run on a transfer-only queue.
+inline constexpr ImageUsageState shaderReadOnly{
+    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT};
+
+inline constexpr ImageUsageState present{VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                                         VK_PIPELINE_STAGE_2_NONE,
+                                         VK_ACCESS_2_NONE};
+} // namespace image_usage
+
 struct ImageBarrierBuilder {
-
-  struct ImageTransitionRule {
-    VkImageLayout oldLayout;
-    VkImageLayout newLayout;
-    VkPipelineStageFlags2 srcStage;
-    VkPipelineStageFlags2 dstStage;
-    VkAccessFlags2 srcAccess;
-    VkAccessFlags2 dstAccess;
-  };
-
   ImageBarrierBuilder(VkImage image,
                       VkFormat format = VK_FORMAT_B8G8R8A8_UNORM);
-  ImageBarrierBuilder &from(VkImageLayout oldLayout);
-  ImageBarrierBuilder &to(VkImageLayout newLayout);
+
+  ImageBarrierBuilder &from(VkImageLayout layout, VkPipelineStageFlags2 stage,
+                            VkAccessFlags2 access);
+  ImageBarrierBuilder &to(VkImageLayout layout, VkPipelineStageFlags2 stage,
+                          VkAccessFlags2 access);
+
+  ImageBarrierBuilder &from(ImageUsageState src) {
+    return from(src.layout, src.stage, src.access);
+  }
+
+  ImageBarrierBuilder &to(ImageUsageState dst) {
+    return to(dst.layout, dst.stage, dst.access);
+  }
+
   ImageBarrierBuilder &
   aspect(VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
   ImageBarrierBuilder &
@@ -46,130 +101,12 @@ struct ImageBarrierBuilder {
   queueIndex(uint32_t srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
              uint32_t dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED);
 
-  VkImageMemoryBarrier2 build();
-
-  static constexpr std::array<ImageTransitionRule, 32> rules_ = {
-      {// UNDEFINED → GENERAL
-       {VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 0,
-        VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT},
-
-       // GENERAL → COLOR_ATTACHMENT_OPTIMAL
-       {VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_2_SHADER_WRITE_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
-
-       // UNDEFINED → COLOR_ATTACHMENT_OPTIMAL
-       {VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
-        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
-
-       // UNDEFINED → TRANSFER_DST_OPTIMAL
-       {VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        0, VK_ACCESS_2_TRANSFER_WRITE_BIT},
-
-       {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_ACCESS_2_TRANSFER_READ_BIT},
-
-       {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
-        VK_ACCESS_2_SHADER_READ_BIT},
-
-       {
-           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,     // oldLayout
-           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, // newLayout
-           VK_PIPELINE_STAGE_2_TRANSFER_BIT,         // srcStage
-           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,     // or COMPUTE_SHADER_BIT |
-                                                     // FRAGMENT_SHADER_BIT
-           VK_ACCESS_2_TRANSFER_WRITE_BIT,           // srcAccess
-           VK_ACCESS_2_SHADER_READ_BIT               // dstAccess
-       },
-
-       // TRANSFER_DST_OPTIMAL → COLOR_ATTACHMENT_OPTIMAL
-       {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
-
-       {VK_IMAGE_LAYOUT_UNDEFINED,
-        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT, 0,
-        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT},
-
-       //  VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-       {VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT, 0,
-        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT},
-
-       // UNDEFINED → DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-       {VK_IMAGE_LAYOUT_UNDEFINED,
-        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT, 0,
-        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT},
-
-       // COLOR_ATTACHMENT_OPTIMAL → TRANSFER_SRC_OPTIMAL
-       {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_2_TRANSFER_READ_BIT},
-
-       // TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL
-       {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_ACCESS_2_SHADER_READ_BIT},
-
-       // GENERAL → TRANSFER_SRC_OPTIMAL
-       {VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
-        VK_ACCESS_2_TRANSFER_READ_BIT},
-
-       // TRANSFER_DST_OPTIMAL → GENERAL
-       {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_ACCESS_2_SHADER_READ_BIT},
-
-       // COLOR_ATTACHMENT_OPTIMAL → PRESENT_SRC_KHR
-       {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, 0},
-
-       // TRANSFER_SRC_OPTIMAL → PRESENT_SRC_KHR
-       {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_PIPELINE_STAGE_2_NONE,
-        VK_ACCESS_2_TRANSFER_READ_BIT, 0}}};
+  [[nodiscard]] VkImageMemoryBarrier2 build() const;
 
 private:
-  VkImage image_;
-  uint32_t srcQueueFamilyIndex_{VK_QUEUE_FAMILY_IGNORED};
-  uint32_t dstQueueFamilyIndex_{VK_QUEUE_FAMILY_IGNORED};
-  VkImageLayout oldLayout_{VK_IMAGE_LAYOUT_UNDEFINED};
-  VkImageLayout newLayout_{VK_IMAGE_LAYOUT_UNDEFINED};
-  VkImageAspectFlags aspectMask_{VK_IMAGE_ASPECT_COLOR_BIT};
-  VkImageSubresourceRange range_{aspectMask_, 0, VK_REMAINING_MIP_LEVELS, 0,
-                                 VK_REMAINING_ARRAY_LAYERS};
+  VkImageMemoryBarrier2 barrier_{};
+  bool hasFrom_{false};
+  bool hasTo_{false};
 };
 
 struct BarrierBuilder {
@@ -204,4 +141,4 @@ private:
 };
 } // namespace engine
 
-#endif //_IMAGE_BARRIER_BUILDER_HPP_
+#endif //_BARRIER_BUILDER_HPP_

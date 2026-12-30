@@ -18,6 +18,7 @@ public:
 public:
   void start();
   void terminate();
+  void wait_idle();
 
   template <typename Func, typename... Args>
   auto commit(Func &&func, Args &&...args) -> std::future<

@@ -2,7 +2,11 @@
 #ifndef _TOOLS_HPP_
 #define _TOOLS_HPP_
 #include <Util.hpp>
+#include <cstdio>
+#include <exception>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #define GLM_FORCE_RADIANS // no degresss
@@ -11,6 +15,33 @@
 
 namespace engine {
 namespace tools {
+inline static void check_result(VkResult result, const char *operation) {
+  if (result == VK_SUCCESS)
+    return;
+
+  const char *reason = "Vulkan Error";
+  if (result == VK_TIMEOUT)
+    reason = "VK_TIMEOUT";
+  else if (result == VK_ERROR_DEVICE_LOST)
+    reason = "VK_ERROR_DEVICE_LOST";
+
+  throw std::runtime_error(
+      std::string(operation) + ": " + reason +
+      " (VkResult = " + std::to_string(static_cast<int>(result)) + ")");
+}
+
+// A discarded packaged_task future would hide submission errors.
+inline static void check_async_result(VkResult result,
+                                      const char *operation) noexcept {
+  try {
+    check_result(result, operation);
+  } catch (const std::exception &error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    std::fflush(stderr);
+    std::terminate();
+  }
+}
+
 template <typename SizeT>
 inline void hash_combine_impl(SizeT &seed, SizeT value) {
   seed ^= value + 0x9e3779b9 + (seed << 6) + (seed >> 2);
@@ -105,13 +136,20 @@ image_subresource_range(VkImageAspectFlags aspectMask) {
 
 [[nodiscard]]
 inline static VkSemaphoreSubmitInfo
-semaphore_submit_info(VkPipelineStageFlags2 stageMask, VkSemaphore semaphore,
-                      uint32_t queueFamilyIndex = 0, uint64_t value = 0) {
+semaphore_submit_info(VkPipelineStageFlags2 stageMask, VkSemaphore semaphore) {
   VkSemaphoreSubmitInfo submitInfo{};
   submitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
   submitInfo.semaphore = semaphore;
   submitInfo.stageMask = stageMask;
-  submitInfo.deviceIndex = queueFamilyIndex;
+  submitInfo.deviceIndex = 0; // Single physical device
+  return submitInfo;
+}
+
+[[nodiscard]]
+inline static VkSemaphoreSubmitInfo
+timeline_submit_info(VkPipelineStageFlags2 stageMask, VkSemaphore semaphore,
+                     uint64_t value) {
+  auto submitInfo = semaphore_submit_info(stageMask, semaphore);
   submitInfo.value = value;
   return submitInfo;
 }
