@@ -1,7 +1,9 @@
 #pragma once
 #ifndef _UTIL_HPP_
 #define _UTIL_HPP_
+#include <algorithm>
 #include <builder/BarrierBuilder.hpp>
+#include <cmath>
 #include <fstream>
 #include <vector>
 #include <vulkan/vulkan_core.h>
@@ -13,45 +15,16 @@ static inline std::size_t generate_mipmap_levels(VkExtent2D imageSize) {
   return std::floor(std::log2(std::max(imageSize.width, imageSize.height))) + 1;
 }
 
-static inline void transition_image(VkCommandBuffer cmd, VkImage image,
-                                    VkImageLayout currentLayout,
-                                    VkImageLayout newLayout) {
-  VkImageMemoryBarrier2 imageBarrier{};
-  imageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-  imageBarrier.pNext = nullptr;
+static inline void
+transition_image(VkCommandBuffer cmd, VkImage image, ImageUsageState src,
+                 ImageUsageState dst,
+                 VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT) {
+  auto barrier =
+      ImageBarrierBuilder{image}.from(src).to(dst).aspect(aspect).build();
 
-  imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  imageBarrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-
-  imageBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  imageBarrier.dstAccessMask =
-      VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_MEMORY_READ_BIT;
-
-  imageBarrier.oldLayout = currentLayout;
-  imageBarrier.newLayout = newLayout;
-
-  VkImageAspectFlags aspectMask =
-      (newLayout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL)
-          ? VK_IMAGE_ASPECT_DEPTH_BIT
-          : VK_IMAGE_ASPECT_COLOR_BIT;
-
-  VkImageSubresourceRange subImage{};
-  subImage.aspectMask = aspectMask;
-  subImage.baseMipLevel = 0;
-  subImage.levelCount = VK_REMAINING_MIP_LEVELS;
-  subImage.baseArrayLayer = 0;
-  subImage.layerCount = VK_REMAINING_ARRAY_LAYERS;
-
-  imageBarrier.subresourceRange = subImage;
-  imageBarrier.image = image;
-
-  VkDependencyInfo depInfo{};
-  depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-  depInfo.pNext = nullptr;
-
+  VkDependencyInfo depInfo{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
   depInfo.imageMemoryBarrierCount = 1;
-  depInfo.pImageMemoryBarriers = &imageBarrier;
-
+  depInfo.pImageMemoryBarriers = &barrier;
   vkCmdPipelineBarrier2(cmd, &depInfo);
 }
 
@@ -60,7 +33,7 @@ static inline void generate_mipmaps(VkCommandBuffer cmd, VkImage image,
 
   const std::size_t mips = generate_mipmap_levels(imageSize);
 
-  // assume LOD = 0 already exist!
+  // Upload transitioned all levels to TRANSFER_DST and filled level 0.
   for (std::size_t currLevel = 1; currLevel < mips; ++currLevel) {
 
     const std::size_t lastLevel = currLevel - 1;
@@ -68,24 +41,12 @@ static inline void generate_mipmaps(VkCommandBuffer cmd, VkImage image,
                         std::max(imageSize.height >> 1, 1u)};
 
     auto imageBarrierLast = ImageBarrierBuilder{image}
-                                .aspect(VK_IMAGE_ASPECT_COLOR_BIT)
-                                .from(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                                .to(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+                                .from(image_usage::transferDst)
+                                .to(image_usage::blitSrc)
                                 .withRange(static_cast<uint32_t>(lastLevel), 1)
                                 .build();
 
-    auto imageBarrierCurrent =
-        ImageBarrierBuilder{image}
-            .aspect(VK_IMAGE_ASPECT_COLOR_BIT)
-            .from(VK_IMAGE_LAYOUT_UNDEFINED)
-            .to(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-            .withRange(static_cast<uint32_t>(currLevel), 1)
-            .build();
-
-    BarrierBuilder{}
-        .add(imageBarrierLast)
-        .add(imageBarrierCurrent)
-        .createBarrier(cmd);
+    BarrierBuilder{}.add(imageBarrierLast).createBarrier(cmd);
 
     VkImageBlit2 blitRegion{};
     blitRegion.sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2;
@@ -116,9 +77,8 @@ static inline void generate_mipmaps(VkCommandBuffer cmd, VkImage image,
     imageSize = currSize;
 
     imageBarrierLast = ImageBarrierBuilder{image}
-                           .aspect(VK_IMAGE_ASPECT_COLOR_BIT)
-                           .from(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
-                           .to(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                           .from(image_usage::blitSrc)
+                           .to(image_usage::shaderReadOnly)
                            .withRange(static_cast<uint32_t>(lastLevel), 1)
                            .build();
 
@@ -126,9 +86,8 @@ static inline void generate_mipmaps(VkCommandBuffer cmd, VkImage image,
   }
 
   auto finalmip = ImageBarrierBuilder{image}
-                      .aspect(VK_IMAGE_ASPECT_COLOR_BIT)
-                      .from(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                      .to(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                      .from(image_usage::transferDst)
+                      .to(image_usage::shaderReadOnly)
                       .withRange(static_cast<uint32_t>(mips - 1), 1)
                       .build();
 

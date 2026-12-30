@@ -118,7 +118,6 @@ private:
   [[nodiscard]] VkDescriptorSetLayout create_ubo_layout();
   void resize_swapchain();
   void resize_frames();
-  void draw_background(VkCommandBuffer cmd, VkImage image);
   void draw_imgui(VkCommandBuffer cmd, VkExtent2D drawExtent,
                   VkImageView imageView = VK_NULL_HANDLE);
 

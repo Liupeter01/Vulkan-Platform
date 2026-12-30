@@ -2,6 +2,7 @@
 #include <Descriptors.hpp>
 #include <Tools.hpp>
 #include <VulkanEngine.hpp>
+#include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <scene/ScenesManager.hpp>
 #include <spdlog/spdlog.h>
@@ -60,8 +61,6 @@ void ScenesManager::update_scene() {
   myScene.globalSceneData.view = engine_->camera_->getViewMatrix();
   myScene.globalSceneData.proj = engine_->camera_->getProjectionMatrix();
   myScene.globalSceneData.proj[1][1] *= -1; // Reverse Y
-
-  update_scene_set();
 }
 
 // Material
@@ -155,8 +154,7 @@ void ScenesManager::init_particle_sys() {
                   "Material Failed!");
     throw std::runtime_error("Alloc Particle System Compute Material Failed!");
   }
-  particleSysComputeSOA->setGlobalLayout(myScene.sceneDescriptorSetLayout_,
-                                         myScene.sceneDescriptorSet);
+  particleSysComputeSOA->setGlobalLayout(myScene.sceneDescriptorSetLayout_);
   particleSysComputeSOA->init();
 }
 
@@ -192,60 +190,37 @@ void ScenesManager::destroy_scene() {
   loadedScenes_.clear();
 }
 
-void ScenesManager::update_scene_set() {
-
-  if (!myScene.sceneDataBuffer) {
-    throw std::runtime_error("Invalid Scene Data Buffer!");
-  }
-
-  mesh::GPUSceneData *data =
-      reinterpret_cast<mesh::GPUSceneData *>(myScene.sceneDataBuffer->map());
-  memcpy(data, &myScene.globalSceneData, sizeof(mesh::GPUSceneData));
-  myScene.sceneDataBuffer->unmap();
-}
-
-VkDescriptorSet ScenesManager::get_scene_set() {
-  DescriptorWriter scenewriter{engine_->device_};
-  scenewriter.write_buffer(0, myScene.sceneDataBuffer->buffer,
-                           sizeof(mesh::GPUSceneData), 0,
-                           VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-
-  return myScene.sceneDescriptorSet;
+void ScenesManager::update_scene_buffer(FrameData &frame) {
+  tools::check_result(
+      vmaCopyMemoryToAllocation(engine_->allocator_, &myScene.globalSceneData,
+                                frame.sceneDataBuffer_->allocation, 0,
+                                sizeof(mesh::GPUSceneData)),
+      "ScenesManager::update_scene_buffer::vmaCopyMemoryToAllocation");
 }
 
 void ScenesManager::create_scene_set() {
-  if (myScene.sceneDataBuffer) {
-    myScene.sceneDataBuffer->destroy();
+  for (auto &frame : engine_->frames_) {
+    frame->sceneDataBuffer_ =
+        std::make_unique<v1::AllocatedBuffer>(engine_->allocator_);
+    frame->sceneDataBuffer_->create(
+        sizeof(mesh::GPUSceneData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        VMA_MEMORY_USAGE_CPU_TO_GPU, "FrameData::sceneDataBuffer");
+
+    frame->sceneDescriptorSet_ =
+        scenePool_.allocate(myScene.sceneDescriptorSetLayout_);
+    DescriptorWriter scenewriter{engine_->device_};
+    scenewriter.write_buffer(0, frame->sceneDataBuffer_->buffer,
+                             sizeof(mesh::GPUSceneData), 0,
+                             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+    scenewriter.update_set(frame->sceneDescriptorSet_);
   }
-  myScene.sceneDataBuffer.reset();
-  myScene.sceneDataBuffer =
-      std::make_shared<::engine::v1::AllocatedBuffer>(engine_->allocator_);
-
-  myScene.sceneDataBuffer->create(
-      sizeof(mesh::GPUSceneData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-      VMA_MEMORY_USAGE_CPU_TO_GPU, "Scene::execute::sceneDataBuffer");
-
-  mesh::GPUSceneData *data =
-      reinterpret_cast<mesh::GPUSceneData *>(myScene.sceneDataBuffer->map());
-  memcpy(data, &myScene.globalSceneData, sizeof(mesh::GPUSceneData));
-  myScene.sceneDataBuffer->unmap();
-
-  VkDescriptorSet sceneSet =
-      scenePool_.allocate(myScene.sceneDescriptorSetLayout_);
-  DescriptorWriter scenewriter{engine_->device_};
-  scenewriter.write_buffer(0, myScene.sceneDataBuffer->buffer,
-                           sizeof(mesh::GPUSceneData), 0,
-                           VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-  scenewriter.update_set(sceneSet);
-
-  myScene.sceneDescriptorSet = sceneSet;
 }
 
 void ScenesManager::destroy_scene_set() {
-  if (myScene.sceneDataBuffer) {
-    myScene.sceneDataBuffer->destroy();
+  for (auto &frame : engine_->frames_) {
+    frame->sceneDescriptorSet_ = VK_NULL_HANDLE;
+    frame->sceneDataBuffer_.reset();
   }
-  myScene.sceneDataBuffer.reset();
 }
 
 void ScenesManager::transfer(VkCommandBuffer cmd,
@@ -310,13 +285,18 @@ void ScenesManager::render(VkCommandBuffer cmd,
   MaterialInstance *last_material{};
   MaterialPipeline *last_pipeline{};
 
-  /*set = 0, binding = 0*/
-  auto sceneSet = get_scene_set();
+  // draw() has waited for this frame's finalSyncFence_.
+  update_scene_buffer(*frame->parent_);
+  auto sceneSet = frame->parent_->sceneDescriptorSet_;
 
   auto drawExtent = frame->parent_->getExtent2D();
 
-  auto colorAttachmentInfo =
-      tools::color_attachment_info(frame->parent_->drawImage_->imageView);
+  const float flash = std::abs(std::sin(engine_->frameNumber_ / 120.f));
+  VkClearValue clearValue{};
+  clearValue.color = {{0.f, 0.f, flash, 1.f}};
+
+  auto colorAttachmentInfo = tools::color_attachment_info(
+      frame->parent_->drawImage_->imageView, clearValue);
   auto depthAttachmentInfo =
       tools::depth_attachment_info(frame->parent_->depthImage_->imageView);
   auto renderInfo = tools::rendering_info(drawExtent, &colorAttachmentInfo,
@@ -361,7 +341,7 @@ void ScenesManager::render(VkCommandBuffer cmd,
         res, frame->_frameDescriptor);
     particleSysComputeSOA->set_dispatch_size(
         static_cast<uint32_t>(dispatchGroupsX), 1, 1);
-    particleSysComputeSOA->render(cmd, ins);
+    particleSysComputeSOA->render(cmd, ins, sceneSet);
   }
 
   std::call_once(

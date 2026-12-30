@@ -232,21 +232,6 @@ void VulkanEngine::resize_frames() {
   }
 }
 
-void VulkanEngine::draw_background(VkCommandBuffer cmd, VkImage image) {
-  // make a clear-color from frame number. This will flash with a 120 frame
-  // period.
-  VkClearColorValue clearValue;
-  float flash = std::abs(std::sin(frameNumber_ / 120.f));
-  clearValue = {{0.0f, 0.0f, flash, 1.0f}};
-
-  VkImageSubresourceRange clearRange =
-      tools::image_subresource_range(VK_IMAGE_ASPECT_COLOR_BIT);
-
-  // clear image
-  vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, &clearValue, 1,
-                       &clearRange);
-}
-
 void VulkanEngine::draw_imgui(VkCommandBuffer cmd, VkExtent2D drawExtent,
                               VkImageView imageView) {
   auto colorAttachmentInfo = tools::color_attachment_info(imageView);
@@ -441,13 +426,13 @@ void VulkanEngine::transfer(FrameData &currentFrame, Pack queue) {
         VkCommandBufferSubmitInfo cmdinfo =
             tools::command_buffer_submit_info(cmd);
 
-        VkSemaphoreSubmitInfo transferWait = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo transferWait = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queue.family, waitValue);
+            waitValue);
 
-        VkSemaphoreSubmitInfo transferSignal = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo transferSignal = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_TRANSFER_BIT, cur_frame->timelineSemaphore_,
-            queue.family, signalValue);
+            signalValue);
 
         tools::check_async_result(
             vkWaitForFences(device, 1, &currentFrameContext->_finishedFence,
@@ -519,13 +504,13 @@ void VulkanEngine::pre_compute(FrameData &currentFrame, Pack queue) {
         VkCommandBufferSubmitInfo cmdinfo =
             tools::command_buffer_submit_info(cmd);
 
-        VkSemaphoreSubmitInfo computeWait = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo computeWait = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queue.family, waitValue);
+            cur_frame->timelineSemaphore_, waitValue);
 
-        VkSemaphoreSubmitInfo computeSignal = tools::semaphore_submit_info(
+        VkSemaphoreSubmitInfo computeSignal = tools::timeline_submit_info(
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            cur_frame->timelineSemaphore_, queue.family, signalValue);
+            cur_frame->timelineSemaphore_, signalValue);
 
         tools::check_async_result(
             vkWaitForFences(device, 1, &currentFrameContext->_finishedFence,
@@ -577,16 +562,14 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
   const auto &command = context->get_command(queue.family);
   VkCommandBuffer cmd = command.buffer;
 
-  VkImage &draw_image = frame_cache->drawImage_->image;   // Draw Image
-  VkImage &depth_image = frame_cache->depthImage_->image; // Depth Image
+  const auto &drawImage = *currentFrame.drawImage_;
+  const auto &depthImage = *currentFrame.depthImage_;
 
   drawExtent_.height = static_cast<uint32_t>(
-      std::min(swapchainExtent_.height,
-               frame_cache->drawImage_->imageExtent.height) *
+      std::min(swapchainExtent_.height, drawImage.imageExtent.height) *
       renderScale);
   drawExtent_.width = static_cast<uint32_t>(
-      std::min(swapchainExtent_.width,
-               frame_cache->drawImage_->imageExtent.width) *
+      std::min(swapchainExtent_.width, drawImage.imageExtent.width) *
       renderScale);
 
   // reset the command buffer to begin recording again.
@@ -598,37 +581,21 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
 
   vkBeginCommandBuffer(cmd, &cmdBeginInfo);
 
-  // transition our main draw image into general layout so we can write into it
-  // we will overwrite it all so we dont care about what was the older layout
-  // util::transition_image(cmd, draw_image, VK_IMAGE_LAYOUT_UNDEFINED,
-  //                                 VK_IMAGE_LAYOUT_GENERAL);
-  auto undefined2General =
-      ImageBarrierBuilder(draw_image, VK_FORMAT_B8G8R8A8_UNORM)
-          .from(VK_IMAGE_LAYOUT_UNDEFINED)
-          .to(VK_IMAGE_LAYOUT_GENERAL)
-          .build();
-
-  BarrierBuilder{}.add(undefined2General).createBarrier(cmd);
-
-  // Draw Background
-  draw_background(cmd, draw_image);
-
-  auto general2ColorAttach =
-      ImageBarrierBuilder(draw_image, VK_FORMAT_B8G8R8A8_UNORM)
-          .from(VK_IMAGE_LAYOUT_GENERAL)
-          .to(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+  // Both attachments are cleared when the scene begins rendering.
+  auto undefined2ColorAttach =
+      ImageBarrierBuilder(drawImage.image, drawImage.imageFormat)
+          .from(image_usage::undefined)
+          .to(image_usage::colorAttachment)
           .build();
 
   auto undefined2DepthAttach =
-      ImageBarrierBuilder(depth_image, VK_FORMAT_D32_SFLOAT)
-          .from(VK_IMAGE_LAYOUT_UNDEFINED)
-          .to(VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL)
-          .aspect(VK_IMAGE_ASPECT_DEPTH_BIT)
+      ImageBarrierBuilder(depthImage.image, depthImage.imageFormat)
+          .from(image_usage::undefined)
+          .to(image_usage::depthAttachment)
           .build();
 
   BarrierBuilder{}
-      .add(general2ColorAttach)
-      .add(undefined2DepthAttach)
+      .addMany(undefined2ColorAttach, undefined2DepthAttach)
       .createBarrier(cmd);
 
   // Graphic Render
@@ -639,44 +606,41 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
   VkImageView &image_view =
       get_image_by_index(swapchainImageIndex).swapchainImageView;
 
-  // transition the draw image and the swapchain image into their correct
-  // transfer layouts
-  auto colorAttach2transfer =
-      ImageBarrierBuilder(draw_image, VK_FORMAT_B8G8R8A8_UNORM)
-          .from(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-          .to(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+  auto colorAttach2BlitSrc =
+      ImageBarrierBuilder(drawImage.image, drawImage.imageFormat)
+          .from(image_usage::colorAttachment)
+          .to(image_usage::blitSrc)
           .build();
 
-  auto undefined2Transfer =
-      ImageBarrierBuilder(swapchain_image, VK_FORMAT_B8G8R8A8_UNORM)
-          .from(VK_IMAGE_LAYOUT_UNDEFINED)
-          .to(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+  // The first swapchain access is the blit. Chain the transition to acquire.
+  constexpr auto acquireStage = image_usage::blitDst.stage;
+  auto undefined2BlitDst =
+      ImageBarrierBuilder(swapchain_image, swapchainImageFormat_)
+          .from(VK_IMAGE_LAYOUT_UNDEFINED, acquireStage, VK_ACCESS_2_NONE)
+          .to(image_usage::blitDst)
           .build();
 
   BarrierBuilder{}
-      .add(colorAttach2transfer)
-      .add(undefined2Transfer)
+      .addMany(colorAttach2BlitSrc, undefined2BlitDst)
       .createBarrier(cmd);
 
-  // execute a copy from the draw image into the swapchain
-  util::copy_image_to_image(cmd, draw_image, swapchain_image, drawExtent_,
+  util::copy_image_to_image(cmd, drawImage.image, swapchain_image, drawExtent_,
                             swapchainExtent_);
 
-  // set swapchain image layout to Attachment Optimal so we can draw it
-  auto transferDst2ColorAttach =
-      ImageBarrierBuilder(swapchain_image, VK_FORMAT_B8G8R8A8_UNORM)
-          .from(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-          .to(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+  auto blitDst2ColorAttach =
+      ImageBarrierBuilder(swapchain_image, swapchainImageFormat_)
+          .from(image_usage::blitDst)
+          .to(image_usage::colorAttachment)
           .build();
 
-  BarrierBuilder{}.add(transferDst2ColorAttach).createBarrier(cmd);
+  BarrierBuilder{}.add(blitDst2ColorAttach).createBarrier(cmd);
 
   draw_imgui(cmd, drawExtent_, image_view);
 
   auto colorAttach2Present =
-      ImageBarrierBuilder(swapchain_image, VK_FORMAT_B8G8R8A8_UNORM)
-          .from(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-          .to(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
+      ImageBarrierBuilder(swapchain_image, swapchainImageFormat_)
+          .from(image_usage::colorAttachment)
+          .to(image_usage::present)
           .queueIndex(queue.family, queueScheduler_->present_queue().family)
           .build();
 
@@ -686,21 +650,21 @@ void VulkanEngine::graphic(FrameData &currentFrame, Pack queue,
 
   VkCommandBufferSubmitInfo cmdinfo = tools::command_buffer_submit_info(cmd);
 
-  VkSemaphoreSubmitInfo swapChainImageWait = tools::semaphore_submit_info(
-      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR,
-      currentFrame.swapChainWait_, queue.family);
+  VkSemaphoreSubmitInfo swapChainImageWait =
+      tools::semaphore_submit_info(acquireStage, currentFrame.swapChainWait_);
 
-  VkSemaphoreSubmitInfo graphicWait = tools::semaphore_submit_info(
+  VkSemaphoreSubmitInfo graphicWait = tools::timeline_submit_info(
       VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, currentFrame.timelineSemaphore_,
-      queue.family, currentFrame.graphicsWaitValue_);
+      currentFrame.graphicsWaitValue_);
 
+  // Present must also wait for the final layout transition.
   VkSemaphoreSubmitInfo graphic2Present = tools::semaphore_submit_info(
-      VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
-      get_image_by_index(swapchainImageIndex).present, queue.family);
+      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+      get_image_by_index(swapchainImageIndex).present);
 
-  VkSemaphoreSubmitInfo graphicSignal = tools::semaphore_submit_info(
+  VkSemaphoreSubmitInfo graphicSignal = tools::timeline_submit_info(
       VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, currentFrame.timelineSemaphore_,
-      queue.family, currentFrame.graphicsSignalValue_);
+      currentFrame.graphicsSignalValue_);
 
   std::array<VkSemaphoreSubmitInfo, 2> waits = {swapChainImageWait,
                                                 graphicWait};

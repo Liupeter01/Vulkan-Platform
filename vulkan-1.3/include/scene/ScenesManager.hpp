@@ -17,6 +17,8 @@
 #include <unordered_map>
 
 namespace engine {
+struct FrameData;
+
 class ScenesManager {
   ScenesManager(const ScenesManager &) = delete;
   ScenesManager &operator=(const ScenesManager &) = delete;
@@ -68,10 +70,7 @@ protected:
 
   void create_scene_set();
   void destroy_scene_set();
-
-protected:
-  void update_scene_set();
-  VkDescriptorSet get_scene_set();
+  void update_scene_buffer(FrameData &frame);
 
 protected:
   const uint32_t setCount_ = 1000;
@@ -95,8 +94,6 @@ private:
     /*  Graphic Scene Control System (set = 0, binding = 0 ) */
     mesh::GPUSceneData globalSceneData{}; // Scene Data For this scene only
     VkDescriptorSetLayout sceneDescriptorSetLayout_{};
-    std::shared_ptr<::engine::v1::AllocatedBuffer> sceneDataBuffer;
-    VkDescriptorSet sceneDescriptorSet;
   } myScene{};
 
   struct DefaultMaterial {

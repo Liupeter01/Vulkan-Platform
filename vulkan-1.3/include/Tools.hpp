@@ -136,13 +136,20 @@ image_subresource_range(VkImageAspectFlags aspectMask) {
 
 [[nodiscard]]
 inline static VkSemaphoreSubmitInfo
-semaphore_submit_info(VkPipelineStageFlags2 stageMask, VkSemaphore semaphore,
-                      uint32_t queueFamilyIndex = 0, uint64_t value = 0) {
+semaphore_submit_info(VkPipelineStageFlags2 stageMask, VkSemaphore semaphore) {
   VkSemaphoreSubmitInfo submitInfo{};
   submitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
   submitInfo.semaphore = semaphore;
   submitInfo.stageMask = stageMask;
-  submitInfo.deviceIndex = queueFamilyIndex;
+  submitInfo.deviceIndex = 0; // Single physical device
+  return submitInfo;
+}
+
+[[nodiscard]]
+inline static VkSemaphoreSubmitInfo
+timeline_submit_info(VkPipelineStageFlags2 stageMask, VkSemaphore semaphore,
+                     uint64_t value) {
+  auto submitInfo = semaphore_submit_info(stageMask, semaphore);
   submitInfo.value = value;
   return submitInfo;
 }
