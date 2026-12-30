@@ -25,9 +25,9 @@ inline static void check_result(VkResult result, const char *operation) {
   else if (result == VK_ERROR_DEVICE_LOST)
     reason = "VK_ERROR_DEVICE_LOST";
 
-  throw std::runtime_error(std::string(operation) + ": " + reason +
-                           " (VkResult = " +
-                           std::to_string(static_cast<int>(result)) + ")");
+  throw std::runtime_error(
+      std::string(operation) + ": " + reason +
+      " (VkResult = " + std::to_string(static_cast<int>(result)) + ")");
 }
 
 // A discarded packaged_task future would hide submission errors.
